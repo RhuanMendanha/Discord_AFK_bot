@@ -1,0 +1,86 @@
+// index.js
+const { Client, GatewayIntentBits } = require("discord.js");
+const express = require("express"); // Para manter o bot online no Replit
+const app = express();
+
+const client = new Client({
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildVoiceStates,
+  ],
+});
+
+const AFK_CHANNEL_ID = "900773352585699328"; // Coloque o ID do canal AFK
+const TIMEOUT_MS = 10 * 60 * 1000; // 10 minutos
+
+let timers = new Map();
+
+// Servidor web mínimo para manter o bot online
+app.get("/", (req, res) => {
+  res.send("Bot ativo ✅");
+});
+app.listen(3000, () => {
+  console.log("Servidor web rodando na porta 3000");
+});
+
+// Bot conectado
+client.once("ready", () => {
+  console.log(`🤖 Bot conectado como ${client.user.tag}`);
+});
+
+// Detectar mudanças de voz
+client.on("voiceStateUpdate", (oldState, newState) => {
+  const member = newState.member;
+
+  if (!newState.channelId) {
+    if (timers.has(member.id)) {
+      clearTimeout(timers.get(member.id));
+      timers.delete(member.id);
+    }
+    return;
+  }
+
+  if (!oldState.channelId || oldState.channelId !== newState.channelId) {
+    reiniciarTimer(member);
+    return;
+  }
+
+  if (oldState.selfMute !== newState.selfMute || oldState.selfDeaf !== newState.selfDeaf) {
+    if (!newState.selfMute && !newState.selfDeaf) {
+      if (timers.has(member.id)) {
+        clearTimeout(timers.get(member.id));
+        timers.delete(member.id);
+      }
+    } else {
+      reiniciarTimer(member);
+    }
+  }
+});
+
+function reiniciarTimer(member) {
+  if (timers.has(member.id)) {
+    clearTimeout(timers.get(member.id));
+    timers.delete(member.id);
+  }
+
+  const timer = setTimeout(async () => {
+    const voiceState = member.voice;
+    if (
+      voiceState.channelId &&
+      voiceState.channelId !== AFK_CHANNEL_ID &&
+      (voiceState.selfMute || voiceState.selfDeaf)
+    ) {
+      try {
+        await member.voice.setChannel(AFK_CHANNEL_ID);
+        console.log(`⏰ ${member.user.tag} movido para o canal AFK após 10min mutado/deafened.`);
+      } catch (err) {
+        console.error("Erro ao mover usuário:", err);
+      }
+    }
+  }, TIMEOUT_MS);
+
+  timers.set(member.id, timer);
+}
+
+// Token do bot vindo das variáveis de ambiente do Replit
+client.login(process.env.TOKEN);
